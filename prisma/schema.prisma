@@ -1,0 +1,287 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DocumentSource {
+  UPLOAD
+  PASTED_NOTES
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuizMode {
+  MIXED
+  MCQ
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+enum QuizQuestionKind {
+  MCQ
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+enum TaskType {
+  LEARN
+  REVIEW
+  QUIZ
+  REVISION
+  FLASHCARDS
+}
+
+enum TaskStatus {
+  TODO
+  DONE
+  SKIPPED
+}
+
+enum AttemptResult {
+  CORRECT
+  INCORRECT
+  PARTIAL
+}
+
+model User {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  sessions     Session[]
+  exams        Exam[]
+  documents    Document[]
+  attempts     Attempt[]
+  topicProgress TopicProgress[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Exam {
+  id                String           @id @default(cuid())
+  userId            String
+  title             String
+  subject           String
+  examDate          DateTime
+  targetScore       Int?
+  dailyStudyMinutes Int
+  timezone          String           @default("UTC")
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents         Document[]
+  summaries         Summary[]
+  flashcards        Flashcard[]
+  quizzes           Quiz[]
+  studyPlanTasks    StudyPlanTask[]
+  topicProgress     TopicProgress[]
+
+  @@index([userId, examDate])
+}
+
+model Document {
+  id              String         @id @default(cuid())
+  userId          String
+  examId          String
+  sourceType      DocumentSource
+  fileName        String
+  fileType        String
+  storageKey      String?
+  storageUrl      String?
+  pastedNotes     String?
+  extractedText   String?
+  processedStatus DocumentStatus @default(PENDING)
+  processingError String?
+  metadata        Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam            Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  topicChunks     TopicChunk[]
+
+  @@index([examId, processedStatus])
+  @@index([userId, createdAt])
+}
+
+model TopicChunk {
+  id                String        @id @default(cuid())
+  documentId        String
+  content           String
+  normalizedContent String
+  chunkIndex        Int
+  tokenEstimate     Int?
+  topic             String?
+  difficulty        Difficulty?
+  metadata          Json?
+  createdAt         DateTime      @default(now())
+
+  document          Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  flashcards        Flashcard[]
+  quizQuestions     QuizQuestion[]
+
+  @@index([documentId, chunkIndex])
+  @@index([topic])
+}
+
+model Summary {
+  id          String   @id @default(cuid())
+  examId       String
+  title        String
+  content      String
+  keyConcepts  Json?
+  createdAt    DateTime @default(now())
+
+  exam         Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@index([examId, createdAt])
+}
+
+model Flashcard {
+  id             String      @id @default(cuid())
+  examId         String
+  sourceChunkId  String?
+  front          String
+  back           String
+  topic          String?
+  difficulty     Difficulty?
+  confidence     Float?
+  reviewCount    Int         @default(0)
+  intervalDays   Int         @default(0)
+  easeFactor     Float       @default(2.5)
+  nextReviewAt   DateTime?
+  lastReviewedAt DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  exam           Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  sourceChunk    TopicChunk? @relation(fields: [sourceChunkId], references: [id], onDelete: SetNull)
+
+  @@index([examId, nextReviewAt])
+  @@index([topic])
+}
+
+model Quiz {
+  id          String       @id @default(cuid())
+  examId       String
+  title        String
+  mode         QuizMode     @default(MIXED)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questions    QuizQuestion[]
+  attempts     Attempt[]
+
+  @@index([examId, createdAt])
+}
+
+model QuizQuestion {
+  id            String            @id @default(cuid())
+  quizId        String
+  sourceChunkId String?
+  kind          QuizQuestionKind
+  topic         String?
+  question      String
+  choices       Json?
+  answer        String
+  explanation   String
+  difficulty    Difficulty?
+  createdAt     DateTime          @default(now())
+
+  quiz          Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  sourceChunk   TopicChunk?       @relation(fields: [sourceChunkId], references: [id], onDelete: SetNull)
+  attempts      Attempt[]
+
+  @@index([quizId])
+  @@index([topic])
+}
+
+model StudyPlanTask {
+  id               String      @id @default(cuid())
+  examId           String
+  date             DateTime
+  taskType         TaskType
+  title            String
+  topic            String?
+  estimatedMinutes Int
+  status           TaskStatus  @default(TODO)
+  metadata         Json?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  exam             Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@index([examId, date])
+  @@index([status, date])
+}
+
+model Attempt {
+  id              String         @id @default(cuid())
+  userId          String
+  quizId          String
+  questionId      String
+  topic           String?
+  result          AttemptResult
+  submittedAnswer String?
+  score           Decimal        @db.Decimal(5, 2)
+  responseTimeMs  Int?
+  createdAt       DateTime       @default(now())
+
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz            Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  question        QuizQuestion   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([quizId])
+}
+
+model TopicProgress {
+  id                      String   @id @default(cuid())
+  userId                  String
+  examId                  String
+  topic                   String
+  attempts                Int      @default(0)
+  correctAttempts         Int      @default(0)
+  accuracy                Float    @default(0)
+  averageScore            Float    @default(0)
+  lastPracticedAt         DateTime?
+  nextRecommendedReviewAt DateTime?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam                    Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, examId, topic])
+  @@index([examId, accuracy])
+}

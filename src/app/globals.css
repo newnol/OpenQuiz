@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+a {
+  @apply transition-colors;
+}
+
+input,
+textarea,
+select {
+  @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm outline-none ring-0 transition focus:border-slate-500;
+}
+
+button {
+  @apply transition;
+}
+
+.prose-lite h2 {
+  @apply mt-4 text-lg font-semibold text-slate-900;
+}
+
+.prose-lite h3 {
+  @apply mt-3 text-base font-semibold text-slate-800;
+}
+
+.prose-lite p,
+.prose-lite li {
+  @apply text-sm leading-6 text-slate-700;
+}
+
+.prose-lite ul {
+  @apply list-disc pl-5;
+}
