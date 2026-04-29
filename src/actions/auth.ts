@@ -1,82 +1,96 @@
 "use server";
 
 import { redirect } from "next/navigation";
-
-import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { hashPassword, verifyPassword } from "@/lib/password";
+import {
+  signInUser,
+  signOutUser,
+  registerUser,
+  getCurrentAuthUser,
+} from "@/lib/supabase-auth";
 import { signInSchema, signUpSchema } from "@/lib/validators";
 
 export type AuthFormState = {
   error?: string;
 };
 
-export async function signInAction(_prevState: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  const parsed = signInSchema.safeParse({
-    email: formData.get("email"),
-    password: formData.get("password"),
-  });
+/**
+ * Sign in an existing user using Supabase Auth.
+ */
+export async function signInAction(
+  _prevState: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  try {
+    const parsed = signInSchema.safeParse({
+      email: formData.get("email"),
+      password: formData.get("password"),
+    });
 
-  if (!parsed.success) {
-    return { error: "Enter a valid email and password." };
-  }
+    if (!parsed.success) {
+      return { error: "Enter a valid email and password." };
+    }
 
-  const user = await db.user.findUnique({
-    where: { email: parsed.data.email.toLowerCase() },
-  });
-
-  if (!user) {
-    return { error: "No account found for that email." };
-  }
-
-  const isValid = await verifyPassword(parsed.data.password, user.passwordHash);
-  if (!isValid) {
-    return { error: "Incorrect password." };
-  }
-
-  await createSession(user.id);
-  redirect("/dashboard");
-  return {};
-}
-
-export async function signUpAction(_prevState: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  const parsed = signUpSchema.safeParse({
-    name: formData.get("name"),
-    email: formData.get("email"),
-    password: formData.get("password"),
-  });
-
-  if (!parsed.success) {
-    return { error: "Use a valid name, email, and password with at least 8 characters." };
-  }
-
-  const email = parsed.data.email.toLowerCase();
-  const existing = await db.user.findUnique({ where: { email } });
-  if (existing) {
-    return { error: "An account with that email already exists." };
-  }
-
-  const user = await db.user.create({
-    data: {
-      name: parsed.data.name,
-      email,
-      passwordHash: await hashPassword(parsed.data.password),
-    },
-  });
-
-  await createSession(user.id);
-  redirect("/dashboard");
-  return {};
-}
-
-export async function signOutAction() {
-  await destroySession();
-  redirect("/");
-}
-
-export async function redirectIfSignedIn() {
-  const user = await getCurrentUser();
-  if (user) {
+    await signInUser(parsed.data.email.toLowerCase(), parsed.data.password);
     redirect("/dashboard");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sign in failed";
+    return { error: message };
+  }
+}
+
+/**
+ * Register a new user using Supabase Auth.
+ */
+export async function signUpAction(
+  _prevState: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  try {
+    const parsed = signUpSchema.safeParse({
+      name: formData.get("name"),
+      email: formData.get("email"),
+      password: formData.get("password"),
+    });
+
+    if (!parsed.success) {
+      return {
+        error: "Use a valid name, email, and password with at least 8 characters.",
+      };
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    await registerUser(email, parsed.data.password, parsed.data.name);
+    redirect("/dashboard");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sign up failed";
+    return { error: message };
+  }
+}
+
+/**
+ * Sign out the current user.
+ */
+export async function signOutAction() {
+  try {
+    await signOutUser();
+    redirect("/");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sign out failed";
+    console.error("Sign out error:", message);
+    redirect("/");
+  }
+}
+
+/**
+ * Redirect to dashboard if user is already signed in.
+ */
+export async function redirectIfSignedIn() {
+  try {
+    const user = await getCurrentAuthUser();
+    if (user) {
+      redirect("/dashboard");
+    }
+  } catch (error) {
+    // No user signed in, continue normally
   }
 }

@@ -1,13 +1,20 @@
 import { Buffer } from "node:buffer";
-
-import { getApiUser } from "@/lib/auth";
+import { getServerUser } from "@/lib/supabase-server";
 import { db } from "@/lib/db";
 import { createUploadedDocument } from "@/lib/documents";
 
 export async function POST(request: Request) {
-  const user = await getApiUser();
-  if (!user) {
+  const authUser = await getServerUser();
+  if (!authUser) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const user = await db.user.findUnique({
+    where: { supabaseUserId: authUser.id },
+  });
+
+  if (!user) {
+    return Response.json({ error: "User not found" }, { status: 404 });
   }
 
   try {

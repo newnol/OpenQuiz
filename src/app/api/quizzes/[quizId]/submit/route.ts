@@ -1,4 +1,4 @@
-import { getApiUser } from "@/lib/auth";
+import { getApiUser } from "@/lib/api-auth";
 import { submitQuiz } from "@/lib/mastery";
 import { submitQuizSchema } from "@/lib/validators";
 

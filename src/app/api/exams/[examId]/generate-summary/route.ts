@@ -1,4 +1,4 @@
-import { getApiUser } from "@/lib/auth";
+import { getApiUser } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { generateExamSummary } from "@/lib/generation";
 

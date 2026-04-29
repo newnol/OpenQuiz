@@ -1,31 +1,14 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-
-import { env, isS3Configured } from "@/lib/env";
+import { createServerSupabaseClient } from "./supabase-server";
 import { slugify } from "@/lib/utils";
 
-let client: S3Client | null = null;
+const DOCUMENTS_BUCKET = "documents";
 
-function getS3Client() {
-  if (!isS3Configured()) return null;
-
-  if (!client) {
-    client = new S3Client({
-      region: env.S3_REGION,
-      endpoint: env.S3_ENDPOINT,
-      forcePathStyle: env.S3_FORCE_PATH_STYLE,
-      credentials: {
-        accessKeyId: env.S3_ACCESS_KEY_ID!,
-        secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
-      },
-    });
-  }
-
-  return client;
-}
-
+/**
+ * Build a storage key for a document in Supabase Storage.
+ * Format: userId/examId/timestamp-uuid-fileName
+ */
 export function buildStorageKey(userId: string, examId: string, fileName: string) {
   const cleanName = slugify(fileName.replace(/\.[^.]+$/, "")) || "document";
   const extensionMatch = fileName.match(/(\.[^.]+)$/);
@@ -33,40 +16,67 @@ export function buildStorageKey(userId: string, examId: string, fileName: string
   return `${userId}/${examId}/${Date.now()}-${randomUUID()}-${cleanName}${extension}`;
 }
 
-export async function persistOriginalFile(key: string, fileType: string, body: Buffer) {
-  const s3 = getS3Client();
-  if (!s3) return null;
+/**
+ * Upload a file to Supabase Storage.
+ */
+export async function persistOriginalFile(
+  key: string,
+  fileType: string,
+  body: Buffer
+): Promise<string> {
+  const supabase = await createServerSupabaseClient();
 
-  await s3.send(
-    new PutObjectCommand({
-      Bucket: env.S3_BUCKET,
-      Key: key,
-      Body: body,
-      ContentType: fileType,
-    }),
-  );
+  const { error } = await supabase.storage
+    .from(DOCUMENTS_BUCKET)
+    .upload(key, body, {
+      contentType: fileType,
+      upsert: false,
+    });
 
-  const endpoint = env.S3_ENDPOINT?.replace(/\/$/, "");
-  return `${endpoint}/${env.S3_BUCKET}/${key}`;
+  if (error) {
+    throw new Error(`Failed to upload file to Supabase Storage: ${error.message}`);
+  }
+
+  // Generate the public URL for the uploaded file
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(DOCUMENTS_BUCKET).getPublicUrl(key);
+
+  return publicUrl;
 }
 
-export async function readStoredFile(key: string) {
-  const s3 = getS3Client();
-  if (!s3) {
-    throw new Error("S3 is not configured for reading stored files.");
+/**
+ * Download a file from Supabase Storage.
+ */
+export async function readStoredFile(key: string): Promise<Buffer> {
+  const supabase = await createServerSupabaseClient();
+
+  const { data, error } = await supabase.storage
+    .from(DOCUMENTS_BUCKET)
+    .download(key);
+
+  if (error) {
+    throw new Error(`Failed to download file from Supabase Storage: ${error.message}`);
   }
 
-  const response = await s3.send(
-    new GetObjectCommand({
-      Bucket: env.S3_BUCKET,
-      Key: key,
-    }),
-  );
-
-  if (!response.Body) {
-    throw new Error("Stored file body was empty.");
+  if (!data) {
+    throw new Error("Stored file data was empty.");
   }
 
-  const bytes = await response.Body.transformToByteArray();
-  return Buffer.from(bytes);
+  return Buffer.from(await data.arrayBuffer());
+}
+
+/**
+ * Delete a file from Supabase Storage.
+ */
+export async function deleteStoredFile(key: string): Promise<void> {
+  const supabase = await createServerSupabaseClient();
+
+  const { error } = await supabase.storage
+    .from(DOCUMENTS_BUCKET)
+    .remove([key]);
+
+  if (error) {
+    throw new Error(`Failed to delete file from Supabase Storage: ${error.message}`);
+  }
 }
